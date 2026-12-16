@@ -4,6 +4,7 @@ import { toSatang } from '../money';
 import type { BankTxn, Book, Match, ReconcileResult, Statement, Voucher, VoucherStatus } from '../types';
 import { pickCarryOver, type StoredVoucher } from './carry';
 import { DbError, fetchAll } from './fetch-all';
+import { storageKey } from './storage-key';
 
 export interface RunRow { id: string; period: string; createdAt: string; matched: number; total: number }
 export interface RunState { run: { id: string; period: string; windowDays: number }; vouchers: Voucher[]; txns: BankTxn[]; result: ReconcileResult }
@@ -52,7 +53,7 @@ export async function saveRun(sb: SupabaseClient, user: User, input: { period: s
   const run = check<{ id: string }>(await sb.from('recon_runs').insert({ period: input.period, bank_account: input.statement.account, date_window_days: input.windowDays, created_by: user.id }).select('id').single());
   try {
     for (const f of input.files) {
-      const path = `${run.id}/${f.kind}-${encodeURIComponent(f.name)}`;
+      const path = storageKey(run.id, f.kind);
       check(await sb.storage.from('sources').upload(path, f.bytes, { contentType: f.kind === 'STATEMENT' ? 'application/pdf' : 'text/csv' }));
       check(await sb.from('source_files').insert({ run_id: run.id, kind: f.kind, file_name: f.name, storage_path: path, sha256: createHash('sha256').update(f.bytes).digest('hex') }));
     }

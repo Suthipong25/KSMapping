@@ -3,7 +3,7 @@ import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { formatBaht } from '@/lib/money';
 import { METHOD_TH, STATUS_TH } from '@/lib/labels';
-import type { BankTxn, Match, ReconcileResult, Voucher, VoucherStatus } from '@/lib/types';
+import { BOOKS, type BankTxn, type Book, type Match, type ReconcileResult, type Voucher, type VoucherStatus } from '@/lib/types';
 
 export interface ViewData {
   runId: string;
@@ -54,6 +54,9 @@ export function ResultsView({ data }: { data: ViewData }) {
   const { vouchers, txns, result } = data;
   const [tab, setTab] = useState<Tab>('all');
   const [query, setQuery] = useState('');
+  const [book, setBook] = useState<Book | ''>('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
   const [pickV, setPickV] = useState<Set<string>>(new Set());
   const [pickT, setPickT] = useState<Set<number>>(new Set());
   const [busy, setBusy] = useState(false);
@@ -62,17 +65,32 @@ export function ResultsView({ data }: { data: ViewData }) {
 
   const bySeq = useMemo(() => new Map(txns.map((t) => [t.seq, t])), [txns]);
   const byKey = useMemo(() => new Map(vouchers.map((v) => [v.key, v])), [vouchers]);
-  const count = (s: Tab) => (s === 'all' ? vouchers.length : s === 'bank' ? result.unmatchedBankSeqs.length : vouchers.filter((v) => result.status[v.key] === s).length);
-  const matchedAmt = vouchers.filter((v) => result.status[v.key] === 'matched').reduce((a, v) => a + v.ksAmount, 0);
-  const totalAmt = vouchers.reduce((a, v) => a + v.ksAmount, 0);
+  // filters chosen by the user: book and voucher/withdrawal date range (ISO yyyy-mm-dd from <input type=date>)
+  const inDate = (d: string) => (!from || d >= from) && (!to || d <= to);
+  const inV = (v: Omit<Voucher, 'lines'>) => (!book || v.book === book) && inDate(v.docDate);
+  const fv = vouchers.filter(inV);
+  const freeAll = result.unmatchedBankSeqs.map((s) => bySeq.get(s)!).filter((t) => inDate(t.date));
+  const count = (s: Tab) => (s === 'all' ? fv.length : s === 'bank' ? freeAll.length : fv.filter((v) => result.status[v.key] === s).length);
+  const matchedAmt = fv.filter((v) => result.status[v.key] === 'matched').reduce((a, v) => a + v.ksAmount, 0);
+  const totalAmt = fv.reduce((a, v) => a + v.ksAmount, 0);
+  const filtered = Boolean(book || from || to);
 
   const q = query.trim().toLowerCase();
   const hitV = (v: Omit<Voucher, 'lines'>) => !q || v.docNo.toLowerCase().includes(q) || formatBaht(v.ksAmount).includes(q);
   const hitT = (t: BankTxn) => !q || t.counterparty.toLowerCase().includes(q) || formatBaht(t.amount).includes(q);
 
-  const matchRows = result.matches.filter((m) => (tab === 'all' || tab === 'matched') && (m.items.some((i) => hitV(byKey.get(i.voucherKey)!)) || m.items.some((i) => hitT(bySeq.get(i.bankSeq)!))));
-  const openRows = vouchers.filter((v) => result.status[v.key] !== 'matched' && (tab === 'all' || tab === result.status[v.key]) && hitV(v));
-  const freeTxns = result.unmatchedBankSeqs.map((s) => bySeq.get(s)!).filter(hitT);
+  const matchRows = result.matches.filter((m) => (tab === 'all' || tab === 'matched') && m.items.some((i) => inV(byKey.get(i.voucherKey)!))
+    && (m.items.some((i) => hitV(byKey.get(i.voucherKey)!) || hitT(bySeq.get(i.bankSeq)!) || Boolean(q && i.jobRef?.toLowerCase().includes(q)))));
+  const openRows = fv.filter((v) => result.status[v.key] !== 'matched' && (tab === 'all' || tab === result.status[v.key]) && hitV(v));
+  // one list, oldest first (voucher date, then voucher number); a pair sorts by its earliest voucher
+  const rows = [
+    ...openRows.map((v) => ({ kind: 'open' as const, v, date: v.docDate, doc: v.docNo })),
+    ...matchRows.map((m) => {
+      const vs = m.items.map((i) => byKey.get(i.voucherKey)!).sort((a, b) => a.docDate.localeCompare(b.docDate) || a.docNo.localeCompare(b.docNo));
+      return { kind: 'match' as const, m, date: vs[0].docDate, doc: vs[0].docNo };
+    }),
+  ].sort((a, b) => a.date.localeCompare(b.date) || a.doc.localeCompare(b.doc));
+  const freeTxns = freeAll.filter(hitT).sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time));
 
   const sumV = [...pickV].reduce((a, k) => a + (byKey.get(k)?.ksAmount ?? 0), 0);
   const sumT = [...pickT].reduce((a, s) => a + (bySeq.get(s)?.amount ?? 0), 0);
@@ -90,12 +108,79 @@ export function ResultsView({ data }: { data: ViewData }) {
     router.refresh();
   }
 
+  const renderOpen = (v: Omit<Voucher, 'lines'>) => {
+    const s = result.status[v.key];
+    const cands = result.ambiguousCandidates[v.key];
+    const dep = result.depositHits[v.key] ? bySeq.get(result.depositHits[v.key]) : undefined;
+    return (
+      <li key={v.key} className="grid gap-3 px-4 py-3 md:grid-cols-[1fr_7rem_1.3fr]">
+        <label className="flex items-start gap-3">
+          <input type="checkbox" checked={pickV.has(v.key)} onChange={() => toggle(pickV, v.key, setPickV)} aria-label={`เลือกใบ ${v.docNo}`} className="mt-1" />
+          <VoucherLine v={v} />
+        </label>
+        <span className={`self-start text-center text-sm font-medium ${TONE[s]}`}>{s === 'ambiguous' ? '?' : s === 'missing' ? '✕' : '…'} {STATUS_TH[s]}</span>
+        <div className={`rounded-md border border-dashed px-3 py-2 text-sm ${s === 'missing' ? 'border-missing' : 'border-ambiguous'}`}>
+          {cands ? (
+            <div className="flex flex-col gap-2">
+              <span>ยอดนี้ตรงกับหลายชุด เลือกชุดที่ถูก:</span>
+              {cands.map((set, k) => (
+                <div key={k} className="flex items-start justify-between gap-2">
+                  <div className="flex flex-col">{set.map((seq) => <TxnLine key={seq} t={bySeq.get(seq)!} />)}</div>
+                  <button disabled={busy} onClick={() => call('POST', { voucherKeys: [v.key], bankSeqs: set })} className="btn-ghost shrink-0">เลือกชุดนี้</button>
+                </div>
+              ))}
+            </div>
+          ) : s === 'outstanding' ? (
+            <span>ลงวันที่ใกล้สิ้นเดือน น่าจะโอนเดือนถัดไป ระบบจะยกไปจับกับ Statement เดือนหน้าให้</span>
+          ) : (
+            <span>ไม่พบยอดนี้ในรายการถอน เลือกรายการถอนในแท็บ “ธนาคารไม่มีคู่” แล้วกดจับคู่ หรือตรวจการลงบัญชี</span>
+          )}
+          {dep && <p className="mt-1 text-xs text-muted">มีเงินเข้ายอดเท่ากัน {dmy(dep.date)} {dep.time.slice(0, 5)} จาก {dep.counterparty}</p>}
+        </div>
+      </li>
+    );
+  };
+
+  const renderMatch = (m: ViewData['result']['matches'][number]) => {
+    const keys = [...new Set(m.items.map((i) => i.voucherKey))];
+    const seqs = [...new Set(m.items.map((i) => i.bankSeq))];
+    const many = m.items.length > 1;
+    const isOpen = open.has(m.id);
+    return (
+      <li key={m.id} className="grid gap-3 px-4 py-3 md:grid-cols-[1fr_7rem_1.3fr]">
+        <div className="flex flex-col gap-1">
+          {keys.map((k) => <VoucherLine key={k} v={byKey.get(k)!} />)}
+        </div>
+        <div className="flex flex-col items-center gap-1 text-sm">
+          {many ? (
+            <button onClick={() => toggle(open, m.id, setOpen)} aria-expanded={isOpen} className={`rounded px-2 py-0.5 ${m.method === 'manual' ? 'text-ink' : 'text-split'} ring-1 ring-current`}>
+              {METHOD_TH[m.method]} {seqs.length > 1 ? seqs.length : keys.length}
+            </button>
+          ) : <span className="rounded px-2 py-0.5 text-ok ring-1 ring-current">✓ {METHOD_TH[m.method]}</span>}
+          <button disabled={busy} onClick={() => confirm('ยกเลิกคู่นี้?') && call('DELETE', undefined, `?matchId=${m.id}`)} className="text-xs text-muted underline hover:text-missing">ยกเลิกคู่</button>
+        </div>
+        <div className="flex flex-col gap-1">
+          {seqs.map((s) => <TxnLine key={s} t={bySeq.get(s)!} />)}
+          {isOpen && (
+            <table className="mt-1 text-xs text-muted">
+              <tbody>{m.items.map((i, k) => (
+                <tr key={k}><td className="pr-3">{i.jobRef ?? byKey.get(i.voucherKey)!.docNo}</td><td className="num pr-3">{formatBaht(i.amount)}</td><td>→ {dmy(bySeq.get(i.bankSeq)!.date)} {bySeq.get(i.bankSeq)!.counterparty}</td></tr>
+              ))}</tbody>
+            </table>
+          )}
+          {m.createdBy && <span className="text-xs text-muted">จับโดย {m.createdBy}</span>}
+        </div>
+      </li>
+    );
+  };
+
   return (
     <main className="mx-auto max-w-6xl px-4 py-6 pb-28">
       <section className="mb-4 flex flex-wrap items-end gap-6 rounded-lg bg-surface px-5 py-4">
         <div>
           <p className="text-sm text-muted">จับคู่ได้</p>
-          <p className="text-2xl font-bold"><span className="text-ok">{count('matched')}</span> / {vouchers.length} ใบ</p>
+          <p className="text-2xl font-bold"><span className="text-ok">{count('matched')}</span> / {fv.length} ใบ</p>
+          {filtered && <p className="text-xs text-muted">ตามตัวกรอง</p>}
         </div>
         <div>
           <p className="text-sm text-muted">ยอดที่จับได้</p>
@@ -115,8 +200,28 @@ export function ResultsView({ data }: { data: ViewData }) {
             </button>
           ))}
         </div>
-        <input aria-label="ค้นหา" placeholder="ค้นหาเลขที่ใบ ยอด หรือผู้รับ" value={query} onChange={(e) => setQuery(e.target.value)}
+        <input aria-label="ค้นหา" placeholder="ค้นหาเลขที่ใบ เลขงาน ยอด หรือผู้รับ" value={query} onChange={(e) => setQuery(e.target.value)}
           className="ml-auto w-72 rounded-md border border-line bg-surface px-3 py-1.5 text-sm" />
+      </div>
+
+      <div className="mb-3 flex flex-wrap items-end gap-3 text-sm">
+        <label className="flex flex-col gap-1">
+          <span className="text-muted">เล่ม</span>
+          <select value={book} onChange={(e) => setBook(e.target.value as Book | '')} className="h-9 rounded-md border border-line bg-surface px-2">
+            <option value="">ทุกเล่ม</option>
+            {BOOKS.map((b) => <option key={b} value={b}>{b}</option>)}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-muted">ตั้งแต่วันที่</span>
+          <input type="date" value={from} max={to || undefined} onChange={(e) => setFrom(e.target.value)} className="h-9 rounded-md border border-line bg-surface px-2" />
+        </label>
+        <label className="flex flex-col gap-1">
+          <span className="text-muted">ถึงวันที่</span>
+          <input type="date" value={to} min={from || undefined} onChange={(e) => setTo(e.target.value)} className="h-9 rounded-md border border-line bg-surface px-2" />
+        </label>
+        {filtered && <button className="btn-ghost h-9" onClick={() => { setBook(''); setFrom(''); setTo(''); }}>ล้างตัวกรอง</button>}
+        <span className="ml-auto text-muted">เรียงจากเก่าไปใหม่</span>
       </div>
 
       {error && <p role="alert" className="mb-3 rounded-md border-l-4 border-missing bg-red-50 px-4 py-2 text-missing">{error}</p>}
@@ -127,72 +232,8 @@ export function ResultsView({ data }: { data: ViewData }) {
             <span>ใบสำคัญ (เครดิต KS-S/A)</span><span className="text-center">การจับ</span><span>รายการถอนในธนาคาร</span>
           </div>
           <ul className="divide-y divide-line">
-            {/* problems first, then matched pairs */}
-            {openRows.map((v) => {
-              const s = result.status[v.key];
-              const cands = result.ambiguousCandidates[v.key];
-              const dep = result.depositHits[v.key] ? bySeq.get(result.depositHits[v.key]) : undefined;
-              return (
-                <li key={v.key} className="grid gap-3 px-4 py-3 md:grid-cols-[1fr_7rem_1.3fr]">
-                  <label className="flex items-start gap-3">
-                    <input type="checkbox" checked={pickV.has(v.key)} onChange={() => toggle(pickV, v.key, setPickV)} aria-label={`เลือกใบ ${v.docNo}`} className="mt-1" />
-                    <VoucherLine v={v} />
-                  </label>
-                  <span className={`self-start text-center text-sm font-medium ${TONE[s]}`}>{s === 'ambiguous' ? '?' : s === 'missing' ? '✕' : '…'} {STATUS_TH[s]}</span>
-                  <div className={`rounded-md border border-dashed px-3 py-2 text-sm ${s === 'missing' ? 'border-missing' : 'border-ambiguous'}`}>
-                    {cands ? (
-                      <div className="flex flex-col gap-2">
-                        <span>ยอดนี้ตรงกับหลายชุด เลือกชุดที่ถูก:</span>
-                        {cands.map((set, k) => (
-                          <div key={k} className="flex items-start justify-between gap-2">
-                            <div className="flex flex-col">{set.map((seq) => <TxnLine key={seq} t={bySeq.get(seq)!} />)}</div>
-                            <button disabled={busy} onClick={() => call('POST', { voucherKeys: [v.key], bankSeqs: set })} className="btn-ghost shrink-0">เลือกชุดนี้</button>
-                          </div>
-                        ))}
-                      </div>
-                    ) : s === 'outstanding' ? (
-                      <span>ลงวันที่ใกล้สิ้นเดือน น่าจะโอนเดือนถัดไป ระบบจะยกไปจับกับ Statement เดือนหน้าให้</span>
-                    ) : (
-                      <span>ไม่พบยอดนี้ในรายการถอน เลือกรายการถอนในแท็บ “ธนาคารไม่มีคู่” แล้วกดจับคู่ หรือตรวจการลงบัญชี</span>
-                    )}
-                    {dep && <p className="mt-1 text-xs text-muted">มีเงินเข้ายอดเท่ากัน {dmy(dep.date)} {dep.time.slice(0, 5)} จาก {dep.counterparty}</p>}
-                  </div>
-                </li>
-              );
-            })}
-            {matchRows.map((m) => {
-              const keys = [...new Set(m.items.map((i) => i.voucherKey))];
-              const seqs = [...new Set(m.items.map((i) => i.bankSeq))];
-              const many = m.items.length > 1;
-              const isOpen = open.has(m.id);
-              return (
-                <li key={m.id} className="grid gap-3 px-4 py-3 md:grid-cols-[1fr_7rem_1.3fr]">
-                  <div className="flex flex-col gap-1">
-                    {keys.map((k) => <VoucherLine key={k} v={byKey.get(k)!} />)}
-                  </div>
-                  <div className="flex flex-col items-center gap-1 text-sm">
-                    {many ? (
-                      <button onClick={() => toggle(open, m.id, setOpen)} aria-expanded={isOpen} className={`rounded px-2 py-0.5 ${m.method === 'manual' ? 'text-ink' : 'text-split'} ring-1 ring-current`}>
-                        {METHOD_TH[m.method]} {seqs.length > 1 ? seqs.length : keys.length}
-                      </button>
-                    ) : <span className="rounded px-2 py-0.5 text-ok ring-1 ring-current">✓ {METHOD_TH[m.method]}</span>}
-                    <button disabled={busy} onClick={() => confirm('ยกเลิกคู่นี้?') && call('DELETE', undefined, `?matchId=${m.id}`)} className="text-xs text-muted underline hover:text-missing">ยกเลิกคู่</button>
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    {seqs.map((s) => <TxnLine key={s} t={bySeq.get(s)!} />)}
-                    {isOpen && (
-                      <table className="mt-1 text-xs text-muted">
-                        <tbody>{m.items.map((i, k) => (
-                          <tr key={k}><td className="pr-3">{i.jobRef ?? byKey.get(i.voucherKey)!.docNo}</td><td className="num pr-3">{formatBaht(i.amount)}</td><td>→ {dmy(bySeq.get(i.bankSeq)!.date)} {bySeq.get(i.bankSeq)!.counterparty}</td></tr>
-                        ))}</tbody>
-                      </table>
-                    )}
-                    {m.createdBy && <span className="text-xs text-muted">จับโดย {m.createdBy}</span>}
-                  </div>
-                </li>
-              );
-            })}
-            {!matchRows.length && !openRows.length && <li className="px-4 py-10 text-center text-muted">ไม่มีรายการในแท็บนี้</li>}
+            {rows.map((r) => (r.kind === 'open' ? renderOpen(r.v) : renderMatch(r.m)))}
+            {!rows.length && <li className="px-4 py-10 text-center text-muted">ไม่มีรายการในแท็บนี้</li>}
           </ul>
         </div>
       )}

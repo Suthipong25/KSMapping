@@ -30,5 +30,11 @@ test('four sheets with numbers, dates and Thai statuses', async () => {
   expect(text).toContain('ค้างเคลียร์');
   expect(text).toContain('ยกมาจาก 2026-05');
   expect(wb.getWorksheet('ธนาคารไม่มีคู่')!.rowCount).toBe(2);
+  // header row has filter buttons on every data sheet (not on the summary)
+  const filterOf = (n: string) => JSON.stringify(wb.getWorksheet(n)!.autoFilter ?? null);
+  expect(filterOf('จับคู่แล้ว')).toContain('A1:M2'); // header to last row, all 13 columns
+  expect(filterOf('บัญชีไม่มีคู่')).toContain('A1');
+  expect(filterOf('ธนาคารไม่มีคู่')).toContain('A1');
+  expect(filterOf('สรุป')).toBe('null');
   expect(exportFileName('2026-06')).toBe('KS-Recon-2026-06.xlsx');
 });

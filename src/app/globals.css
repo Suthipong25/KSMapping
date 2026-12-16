@@ -11,7 +11,7 @@
   --color-split: #2563eb;
   --color-ambiguous: #b45309;
   --color-missing: #b91c1c;
-  --font-sans: var(--font-noto-thai), system-ui, sans-serif;
+  --font-sans: var(--font-itim), system-ui, sans-serif;
 }
 
 body {
@@ -21,7 +21,8 @@ body {
   line-height: 1.5;
 }
 
-.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+/* Itim has no tabular digits: money uses the system face so columns line up */
+.num { font-family: system-ui, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 
 :focus-visible { outline: 2px solid var(--color-split); outline-offset: 2px; }
 

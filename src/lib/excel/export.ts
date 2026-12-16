@@ -55,5 +55,8 @@ export async function buildWorkbook(input: { period: string; vouchers: Voucher[]
     bk.addRow([date(t.date), t.time, baht(t.amount), t.code, t.counterparty, t.counterpartyAcct]);
   }
 
+  // filter buttons on the data sheets, covering header to last row (not the summary: sorting would scramble its footer)
+  for (const ws of [m, u, bk]) ws.autoFilter = `A1:${ws.getColumn(ws.columnCount).letter}${Math.max(ws.rowCount, 2)}`;
+
   return Buffer.from(await wb.xlsx.writeBuffer());
 }

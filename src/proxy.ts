@@ -1,9 +1,10 @@
 import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 
+import { isAllowed } from '@/lib/auth/allowlist';
 import { MISSING_ENV } from '@/lib/db/env';
 
-/** Refreshes the Supabase session cookie and sends signed-out visitors of pages to /login. */
+/** Refreshes the Supabase session cookie and sends signed-out or not-allowed visitors of pages to /login. */
 export async function proxy(request: NextRequest) {
   // API routes check the user themselves (requireUser): skip a second auth round trip here
   if (request.nextUrl.pathname.startsWith('/api/')) return NextResponse.next();
@@ -23,7 +24,8 @@ export async function proxy(request: NextRequest) {
   });
   const { data } = await sb.auth.getUser();
   const path = request.nextUrl.pathname;
-  if (!data.user && !path.startsWith('/login') && !path.startsWith('/auth')) {
+  // a signed-in user no longer in ALLOWED_EMAILS is treated as signed out
+  if (!isAllowed(data.user?.email) && !path.startsWith('/login') && !path.startsWith('/auth')) {
     return NextResponse.redirect(new URL('/login', request.url));
   }
   return response;

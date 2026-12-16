@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr';
 import { cookies } from 'next/headers';
+import { isAllowed } from '../auth/allowlist';
 import { MISSING_ENV } from './env';
 
 export const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -27,5 +28,6 @@ export async function requireUser() {
   const sb = await supabaseServer();
   const { data } = await sb.auth.getUser();
   if (!data.user) throw new Response('ต้องเข้าสู่ระบบ', { status: 401 });
+  if (!isAllowed(data.user.email)) throw new Response('บัญชีนี้ไม่มีสิทธิ์ใช้งาน', { status: 403 });
   return { sb, user: data.user };
 }
