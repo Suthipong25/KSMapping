@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+/* Design system C (spec §6.1) */
+@theme {
+  --color-bg: #eef1f5;
+  --color-surface: #ffffff;
+  --color-ink: #14325c;
+  --color-muted: #5b6b82;
+  --color-line: #d5dbe4;
+  --color-ok: #0f766e;
+  --color-split: #2563eb;
+  --color-ambiguous: #b45309;
+  --color-missing: #b91c1c;
+  --font-sans: var(--font-noto-thai), system-ui, sans-serif;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+
+:focus-visible { outline: 2px solid var(--color-split); outline-offset: 2px; }
+
+@layer components {
+  .btn-primary {
+    @apply rounded-md bg-ink px-4 py-2 font-medium text-white disabled:cursor-not-allowed disabled:opacity-40;
+  }
+  .btn-ghost {
+    @apply rounded-md border border-line bg-surface px-3 py-1.5 text-sm hover:bg-bg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
