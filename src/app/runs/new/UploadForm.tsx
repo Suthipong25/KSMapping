@@ -2,7 +2,13 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
-const BOOK_HINT = 'TAX · SHIPPING · DO · BL · DEM (ระบบอ่านเล่มจากหัวรายงาน ตั้งชื่อไฟล์อะไรก็ได้)';
+/** gzip a file in the browser (CSV shrinks ~90%) so a month's upload stays far under Vercel's 4.5 MB body cap; same name, server un-gzips. */
+async function gzip(f: File): Promise<File> {
+  if (typeof CompressionStream === 'undefined') return f; // old browser: send as is, server accepts both
+  return new File([await new Response(f.stream().pipeThrough(new CompressionStream('gzip'))).blob()], f.name);
+}
+
+const BOOK_HINT = 'TAX · SHIPPING · DO · BL · DEM (ระบบอ่านเล่มจากหัวรายงาน ตั้งชื่อไฟล์อะไรก็ได้) หรือรายงานแยกประเภทบัญชี KS-S/A 1 ไฟล์';
 
 export function UploadForm({ defaultPeriod }: { defaultPeriod: string }) {
   const router = useRouter();
@@ -28,7 +34,7 @@ export function UploadForm({ defaultPeriod }: { defaultPeriod: string }) {
     setErrors([]);
     const body = new FormData();
     body.set('period', period);
-    for (const f of files) body.append('files', f);
+    for (const f of await Promise.all(files.map(gzip))) body.append('files', f);
     const res = await fetch('/api/runs', { method: 'POST', body });
     const json = await res.json().catch(() => ({ errors: ['เซิร์ฟเวอร์ตอบกลับผิดรูปแบบ'] }));
     setBusy(false);

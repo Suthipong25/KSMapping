@@ -37,7 +37,12 @@ export async function prepareRun(period: string, raw: { name: string; bytes: Uin
   const check = validateUpload(period, ledgers.map((l) => l.ledger), statement);
   if (check.errors.length) return check;
 
-  const vouchers = [...carried, ...ledgers.flatMap((l) => l.ledger.vouchers)].filter((v) => v.ksAmount > 0);
+  // a document can be open in last month's journal and listed again in this month's report: keep the carried one, so matching it clears the original
+  const carriedKeys = new Set(carried.map((v) => v.key));
+  const current = ledgers.flatMap((l) => l.ledger.vouchers);
+  const repeated = current.filter((v) => carriedKeys.has(v.key) && v.ksAmount > 0).map((v) => v.docNo);
+  if (repeated.length) check.warnings.push(`ใบที่ยกมาจากเดือนก่อนและอยู่ในไฟล์เดือนนี้ด้วย นับครั้งเดียว: ${repeated.join(', ')}`);
+  const vouchers = [...carried, ...current.filter((v) => !carriedKeys.has(v.key))].filter((v) => v.ksAmount > 0);
   const result = reconcile(vouchers, statement.txns, { maxWindowDays: windowDays, periodEnd: periodEndOf(period), payeeHints: DEFAULT_PAYEE_HINTS });
   return {
     errors: [],

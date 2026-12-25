@@ -21,7 +21,7 @@ test('duplicate book is refused', () => {
   expect(validateUpload('2026-06', [...all(), ledger('DO')], st()).errors).toContain('อัปโหลดเล่ม DO ซ้ำ 2 ไฟล์');
 });
 test('no csv is refused', () => {
-  expect(validateUpload('2026-06', [], st()).errors).toContain('ต้องมีไฟล์สมุดรายวันอย่างน้อย 1 เล่ม');
+  expect(validateUpload('2026-06', [], st()).errors).toContain('ต้องมีไฟล์สมุดรายวันอย่างน้อย 1 เล่ม หรือรายงานแยกประเภท');
 });
 test('missing book is only a warning', () => {
   const r = validateUpload('2026-06', all().filter((l) => l.book !== 'BL'), st());

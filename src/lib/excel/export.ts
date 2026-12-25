@@ -25,6 +25,7 @@ export async function buildWorkbook(input: { period: string; vouchers: Voucher[]
   const sum = sheet('สรุป', [['เล่ม', 12], ['ใบทั้งหมด', 12], ['ยอดทั้งหมด', 18, 'money'], ['จับได้', 10], ['ยอดจับได้', 18, 'money'], ['ไม่มีคู่', 10], ['ยอดไม่มีคู่', 18, 'money']]);
   for (const b of BOOKS) {
     const vs = pay.filter((v) => v.book === b);
+    if (b === 'OTHER' && !vs.length) continue;
     const ok = vs.filter((v) => result.status[v.key] === 'matched');
     const total = (xs: Voucher[]) => baht(xs.reduce((s, v) => s + v.ksAmount, 0));
     sum.addRow([b, vs.length, total(vs), ok.length, total(ok), vs.length - ok.length, total(vs) - total(ok)]);

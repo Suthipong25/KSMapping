@@ -13,6 +13,17 @@ describe.skipIf(!hasFixtures)('prepareRun with June files', () => {
     expect(Object.keys(r.result.status)).toHaveLength(176);
   });
 
+  test('a carried voucher also listed in this upload is counted once', async () => {
+    const files = [f('statement.pdf'), f('TAX.csv')];
+    const first = await prepareRun('2026-06', files, []);
+    if (!('result' in first)) throw new Error('parse failed');
+    const carried = { ...first.vouchers[0], carriedFromVoucherId: 'old' };
+    const r = await prepareRun('2026-06', files, [carried]);
+    if (!('result' in r)) throw new Error('parse failed');
+    expect(r.vouchers.filter((v) => v.key === carried.key)).toEqual([carried]);
+    expect(r.warnings.join()).toContain(carried.docNo);
+  });
+
   test('parser error names the file', async () => {
     const r = await prepareRun('2026-06', [f('statement.pdf'), { name: 'notes.csv', bytes: new TextEncoder().encode('x,y') }], []);
     expect(r.errors[0]).toContain('notes.csv');

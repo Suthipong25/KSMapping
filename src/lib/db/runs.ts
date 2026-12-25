@@ -8,7 +8,7 @@ import { storageKey } from './storage-key';
 
 export interface RunRow { id: string; period: string; createdAt: string; matched: number; total: number }
 export interface RunState { run: { id: string; period: string; windowDays: number }; vouchers: Voucher[]; txns: BankTxn[]; result: ReconcileResult }
-export interface UploadFile { kind: Book | 'STATEMENT'; name: string; bytes: Uint8Array }
+export interface UploadFile { kind: Book | 'GL' | 'STATEMENT'; name: string; bytes: Uint8Array }
 
 const baht = (satang: number) => satang / 100;
 const sat = (n: number | string) => toSatang(String(n));
